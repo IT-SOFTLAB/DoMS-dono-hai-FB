@@ -7,7 +7,7 @@ import { SkeletonList } from "../ui/Feedback";
 const EMPTY = { code: "", type: "", category: "", department: "", name: "", owner: "", uploadDate: "" };
 const PAGE_SIZE = 10;
 
-export default function SearchPage() {
+export default function SearchPage({ refresh }) {
   const [filters, setFilters] = useState(EMPTY);
   const [results, setResults] = useState([]);
   const [error, setError] = useState("");
@@ -52,6 +52,7 @@ export default function SearchPage() {
     try {
       await api(`/documents/${doc.id}`, { method: "DELETE" });
       setResults((rows) => rows.filter((row) => row.id !== doc.id));
+      await refresh?.();
     } catch (requestError) { setError(requestError.message); }
   }
 

@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, CheckCircle2, CloudUpload, Copy, FileUp, FileText, ShieldCheck, Share2, Sparkles, X } from "lucide-react";
 import { api } from "../../api/client";
 import ShareDialog from "../sharing/ShareDialog";
-import { Toast } from "../ui/Feedback";
+import { ProgressBar, Toast } from "../ui/Feedback";
+import { buildFolderTree, flattenFolderTree } from "../../utils/folders";
+import { formatPlanLimit, formatRemainingStorage, formatStorage, formatUsagePercent } from "../../utils/storage";
 
 const FILE_TYPES = ["PDF", "DOCX", "DOC", "JPG", "JPEG", "PNG", "XLSX", "CSV", "TXT", "PPTX", "ZIP", "OTHER"];
 const ALLOWED_EXTENSIONS = new Set(["pdf", "docx", "doc", "jpg", "jpeg", "png", "xlsx", "csv", "txt", "pptx", "zip"]);
@@ -13,17 +15,18 @@ function detectFileType(file) {
   return FILE_TYPES.includes(extension) ? extension : "OTHER";
 }
 
-export default function UploadPage({ profile, refresh }) {
+export default function UploadPage({ profile, refresh, onUploaded, initialFolderId = "" }) {
   const [file, setFile] = useState(null);
   const [metadata, setMetadata] = useState({
     fileName: "", fileType: "", category: "", department: "",
-    documentOwner: "", documentDate: "",
+    documentOwner: "", documentDate: "", folderId: initialFolderId ? String(initialFolderId) : "",
   });
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [categories, setCategories] = useState([]);
   const [departments, setDepartments] = useState([]);
+  const [folders, setFolders] = useState([]);
   const [lookupsLoading, setLookupsLoading] = useState(true);
   const [categoryError, setCategoryError] = useState("");
   const [departmentError, setDepartmentError] = useState("");
@@ -51,12 +54,20 @@ export default function UploadPage({ profile, refresh }) {
       setError("This file is larger than 20 MB. Choose a smaller file and try again.");
       return false;
     }
+    if (profile?.quota && selected.size > profile.quota.remainingBytes) {
+      setError(`Not enough remaining storage (${formatRemainingStorage(profile.quota.remainingBytes, profile.quota.monthlyLimitBytes)} left, file is ${formatStorage(selected.size)}).`);
+      return false;
+    }
     setFile(selected); setResult(null); setError(""); setMetadata((current) => ({ ...current, fileName: selected.name, fileType: detectFileType(selected) }));
     return true;
   };
   async function loadLookups() {
     setLookupsLoading(true);
-    const [categoryResult, departmentResult] = await Promise.allSettled([api("/categories"), api("/departments")]);
+    const [categoryResult, departmentResult, folderResult] = await Promise.allSettled([
+      api("/categories"),
+      api("/departments"),
+      api("/folders"),
+    ]);
     if (categoryResult.status === "fulfilled") {
       setCategories(Array.isArray(categoryResult.value) ? categoryResult.value : []);
       setCategoryError("");
@@ -65,6 +76,9 @@ export default function UploadPage({ profile, refresh }) {
       setDepartments(Array.isArray(departmentResult.value) ? departmentResult.value : []);
       setDepartmentError("");
     } else setDepartmentError(departmentResult.reason?.message || "Departments could not be loaded.");
+    if (folderResult.status === "fulfilled") {
+      setFolders(Array.isArray(folderResult.value) ? folderResult.value : []);
+    }
     setLookupsLoading(false);
     return {
       categories: categoryResult.status === "fulfilled" && Array.isArray(categoryResult.value) ? categoryResult.value : [],
@@ -72,6 +86,13 @@ export default function UploadPage({ profile, refresh }) {
     };
   }
   useEffect(() => { loadLookups(); }, []);
+  useEffect(() => {
+    setMetadata((current) => ({ ...current, folderId: initialFolderId ? String(initialFolderId) : "" }));
+  }, [initialFolderId]);
+  const folderOptions = flattenFolderTree(buildFolderTree(folders)).map((folder) => ({
+    value: String(folder.id),
+    label: `${"\u00A0\u00A0".repeat(folder.depth)}${folder.depth ? "└ " : ""}${folder.name}`,
+  }));
   async function createCustomLookup(type) {
     const name = customValue[type].trim();
     if (!name || customSaving) return;
@@ -106,13 +127,17 @@ export default function UploadPage({ profile, refresh }) {
     setError(""); setSaving(true); setResult(null);
     const form = new FormData();
     form.append("file", file);
-    Object.entries(metadata).forEach(([key, value]) => form.append(key, value));
+    Object.entries(metadata).forEach(([key, value]) => {
+      if (key === "folderId" && !value) return;
+      form.append(key, value);
+    });
     try {
       const uploaded = await api("/documents/upload", { method: "POST", body: form });
       setResult(uploaded);
       setToast("Document saved successfully"); setTimeout(() => setToast(""), 2500);
       setNote(""); setNoteSaved(false); setNoteOpen(true);
-      await refresh();
+      onUploaded?.(uploaded, file.size);
+      await refresh?.();
     } catch (requestError) { setError(requestError.message); }
     finally { uploadInProgress.current = false; setSaving(false); }
   }
@@ -137,13 +162,16 @@ export default function UploadPage({ profile, refresh }) {
         <h4 className="form-section wide">Ownership and access</h4>
         <Field label="Document owner" placeholder="Person or team" value={metadata.documentOwner} onChange={(v) => update("documentOwner", v)} />
         <h4 className="form-section wide">Filing information</h4>
+        <Select label="Destination folder (optional)" value={metadata.folderId} options={folderOptions} placeholder="My Documents (Unfiled)" onChange={(value) => update("folderId", value)} />
         <label>Upload date<input type="date" value={new Date().toISOString().slice(0, 10)} disabled/><small>Recorded automatically when you upload.</small></label>
         {error && <div className="error wide">{error}</div>}
-        <div className="submit-row wide"><button className="primary" disabled={saving}><FileUp/>{saving ? "Uploading, please wait…" : "Save document"}</button><small>{profile.quota ? `${(profile.quota.remainingBytes/1024/1024/1024).toFixed(2)} GB remaining this period` : "A valid subscription is required"} · a unique reference is stamped on save</small></div>
+        <div className="submit-row wide"><button className="primary" disabled={saving}><FileUp/>{saving ? "Uploading, please wait…" : "Save document"}</button><small>{profile.quota ? `${formatRemainingStorage(profile.quota.remainingBytes, profile.quota.monthlyLimitBytes)} remaining this period` : "A valid subscription is required"} · a unique reference is stamped on save</small></div>
       </form>
     </section>
     <aside className="tip">
-      <ShieldCheck/><b>{profile.quota?.plan || "No active plan"}</b><span>{profile.quota ? `${(profile.quota.usedBytes/1024/1024/1024).toFixed(2)} GB used of ${(profile.quota.monthlyLimitBytes/1024/1024/1024).toFixed(0)} GB monthly` : "No upload plan is assigned to this account yet. Ask your workspace owner to assign one."}</span>
+      <ShieldCheck/><b>{profile.quota?.plan || "No active plan"}</b><span>{profile.quota ? `${formatStorage(profile.quota.usedBytes)} used of ${formatPlanLimit(profile.quota.monthlyLimitBytes)} (${formatUsagePercent(profile.quota.usedBytes, profile.quota.monthlyLimitBytes)}) · ${formatRemainingStorage(profile.quota.remainingBytes, profile.quota.monthlyLimitBytes)} left` : "No upload plan is assigned to this account yet. Ask your workspace owner to assign one."}</span>
+      {profile.quota && <ProgressBar value={profile.quota.usedBytes} max={profile.quota.monthlyLimitBytes} />}
+      {file && profile.quota && !result && <small className="quota-live-preview">After upload: {formatStorage(profile.quota.usedBytes + file.size)} used · {formatRemainingStorage(Math.max(0, profile.quota.remainingBytes - file.size), profile.quota.monthlyLimitBytes)} left</small>}
       <p>Your filing labels help keep search precise. Upload date is recorded automatically.</p>
       {result && <div className="code-result"><CheckCircle2/><small>DOCUMENT UPLOADED SUCCESSFULLY</small><strong>{result.documentCode}</strong><p>Uploaded {new Date(result.uploadedAt).toLocaleString()}</p><button type="button" onClick={async () => { await navigator.clipboard.writeText(result.documentCode); setCopied(true); setTimeout(() => setCopied(false), 1500); }}><Copy/> {copied ? "Copied" : "Copy unique code"}</button><button className="primary" onClick={() => setSharing(true)}><Share2/> Share</button></div>}
     </aside>

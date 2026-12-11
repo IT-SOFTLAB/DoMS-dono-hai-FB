@@ -28,8 +28,6 @@ import {
   Layers3,
   Crown,
   LoaderCircle,
-  Sun,
-  Moon,
   UserPlus,
   ArrowRight,
   FolderOpen,
@@ -46,6 +44,13 @@ import NotesPage from "./features/documents/NotesPage";
 import RecycleBin from "./features/documents/RecycleBin";
 import AuditPage from "./features/documents/AuditPage";
 import { GlobalLoader, ProgressBar, Toast } from "./features/ui/Feedback";
+import {
+  formatPlanLimit,
+  formatRemainingDetail,
+  formatRemainingStorage,
+  formatStorage,
+  formatUsagePercent,
+} from "./utils/storage";
 const routeFor = (admin, page) => `#/${admin ? "admin" : "user"}/${page}`;
 const pageFromRoute = (admin, items) => {
   const source = window.location.hash.slice(1) || window.location.pathname;
@@ -80,27 +85,29 @@ function Login({ onLogin }) {
         <div className="logo login-brand">
           <span className="login-brand-mark"><FileText /></span> DOMS
         </div>
-        <div className="login-brand-copy">
-          <span className="eyebrow">DOCUMENT INTELLIGENCE</span>
-          <h1>
-            Your records.
-            <br />
-            Perfectly placed.
-          </h1>
-          <p>
-            A secure workspace to catalogue, find, and control every important
-            document.
-          </p>
-          <div className="login-points">
-            <span><ShieldCheck /> Secure document access</span>
-            <span><Search /> Find records in seconds</span>
-            <span><Files /> One organized workspace</span>
+        <div className="login-brand-stage">
+          <div className="login-brand-copy">
+            <span className="eyebrow">DOCUMENT INTELLIGENCE</span>
+            <h1>
+              Your records.
+              <br />
+              Perfectly placed.
+            </h1>
+            <p>
+              A secure workspace to catalogue, find, and control every important
+              document.
+            </p>
+            <div className="login-points">
+              <span><ShieldCheck /> Secure document access</span>
+              <span><Search /> Find records in seconds</span>
+              <span><Files /> One organized workspace</span>
+            </div>
           </div>
-        </div>
-        <div className="login-art" aria-hidden="true">
-          <div className="login-art-orbit orbit-one" /><div className="login-art-orbit orbit-two" />
-          <div className="login-art-card"><div className="login-art-card-top"><span><FileText /></span><i /></div><b /><b /><b /><div className="login-art-chip"><ShieldCheck /> Encrypted</div></div>
-          <div className="login-art-float"><Files /><span><strong>2,480+</strong><small>documents organized</small></span></div>
+          <div className="login-art" aria-hidden="true">
+            <div className="login-art-orbit orbit-one" /><div className="login-art-orbit orbit-two" />
+            <div className="login-art-card"><div className="login-art-card-top"><span><FileText /></span><i /></div><b /><b /><b /><div className="login-art-chip"><ShieldCheck /> Encrypted</div></div>
+            <div className="login-art-float"><Files /><span><strong>2,480+</strong><small>documents organized</small></span></div>
+          </div>
         </div>
         <small className="login-footer">© {new Date().getFullYear()} ITSOFTLAB360 <span>·</span> Built for your work</small>
       </section>
@@ -166,16 +173,17 @@ function Shell({ user, onLogout }) {
     : [["Workspace", items.slice(0, 4)], ["Insights", items.slice(4, 5)], ["Account", items.slice(5)]];
   const [page, setPage] = useState(() => pageFromRoute(admin, items)),
     [open, setOpen] = useState(false),
-    [theme, setTheme] = useState(() => localStorage.getItem("doms_theme") || "dark");
-  useEffect(() => { localStorage.setItem("doms_theme", theme); }, [theme]);
+    [uploadFolderId, setUploadFolderId] = useState("");
   const navigate = (nextPage, replace = false) => {
     if (!items.some(([id]) => id === nextPage)) return;
+    if (nextPage !== "upload") setUploadFolderId("");
     const path = routeFor(admin, nextPage);
     if (window.location.hash !== path) window.history[replace ? "replaceState" : "pushState"]({ page: nextPage }, "", path);
     setPage(nextPage);
     setOpen(false);
   };
   useEffect(() => {
+    localStorage.removeItem("doms_theme");
     const expected = routeFor(admin, page);
     if (window.location.hash !== expected) window.history.replaceState({ page }, "", expected);
     const onRouteChange = () => setPage(pageFromRoute(admin, items));
@@ -184,7 +192,7 @@ function Shell({ user, onLogout }) {
     return () => { window.removeEventListener("popstate", onRouteChange); window.removeEventListener("hashchange", onRouteChange); };
   }, [admin]);
   return (
-    <div className={`app theme-${theme}`}>
+    <div className="app theme-light">
       <aside className={open ? "open" : ""}>
         <div className="logo">
           <span className="logo-mark"><FileText /></span> DOMS{" "}
@@ -232,14 +240,11 @@ function Shell({ user, onLogout }) {
             <h2>{items.find((x) => x[0] === page)?.[2]}</h2>
           </div>
           <div className="header-actions">
-            <button type="button" className="theme-toggle" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}>
-              {theme === "dark" ? <Sun /> : <Moon />}<span>{theme === "dark" ? "Light mode" : "Dark mode"}</span>
-            </button>
             <div className="header-user" title={user.fullName} aria-label={`Signed in as ${user.fullName}`}><span className="avatar">{user.fullName?.[0]}</span></div>
           </div>
         </header>
         <div className="content page-enter">
-          {admin ? <Admin page={page} /> : <UserPages page={page} />}
+          {admin ? <Admin page={page} /> : <UserPages page={page} uploadFolderId={uploadFolderId} onOpenUpload={(folderId) => { setUploadFolderId(folderId ? String(folderId) : ""); navigate("upload"); }} />}
         </div>
       </main>
     </div>
@@ -315,32 +320,72 @@ function Admin({ page }) {
     }
   }
   async function save(u) {
-    await api("/admin/users/" + u.id, {
-      method: "PUT",
-      body: JSON.stringify(u),
-    });
-    setEdit(null);
-    load();
+    try {
+      setMsg("");
+      await api("/admin/users/" + u.id, {
+        method: "PUT",
+        body: JSON.stringify({
+          ...u,
+          planId: u.planId ? Number(u.planId) : null,
+          startDate: u.startDate || null,
+          endDate: u.endDate || null,
+        }),
+      });
+      setEdit(null);
+      load();
+    } catch (x) {
+      setMsg(x.message);
+    }
   }
   async function decide(id, d) {
     await api(`/admin/subscriptions/${id}/${d}`, { method: "PUT" });
     load();
   }
-  if (page === "dashboard")
+  if (page === "dashboard") {
+    const normalUsers = users.filter((x) => x.role === "ROLE_USER");
+    const totalUsedBytes = normalUsers.reduce((sum, u) => sum + (u.quota?.usedBytes || 0), 0);
+    const totalLimitBytes = normalUsers.reduce((sum, u) => sum + (u.quota?.monthlyLimitBytes || 0), 0);
     return (
       <>
         <div className="stats">
           <Stat
             label="TOTAL USERS"
-            value={users.filter((x) => x.role === "ROLE_USER").length}
+            value={normalUsers.length}
             sub="Registered accounts"
           />
-          <Stat label="ACTIVE USERS" value={users.filter((x) => x.role === "ROLE_USER" && x.enabled).length} sub="Enabled accounts" tone="green" />
-          <Stat label="UNLIMITED ACCESS" value="ON" sub="No upload quotas" tone="amber" />
+          <Stat label="ACTIVE USERS" value={normalUsers.filter((x) => x.enabled).length} sub="Enabled accounts" tone="green" />
+          <Stat
+            label="TOTAL STORAGE USED"
+            value={formatStorage(totalUsedBytes)}
+            sub={totalLimitBytes > 0 ? `${formatUsagePercent(totalUsedBytes, totalLimitBytes)} of ${formatPlanLimit(totalLimitBytes)} allocated` : "No plans assigned yet"}
+            tone="amber"
+          />
         </div>
-        <Panel title="Document access"><p className="form-intro">All active users can upload unlimited documents. Subscription and payment approval are disabled.</p></Panel>
+        <Panel title="Workspace storage & plans">
+          {normalUsers.length ? (
+            <div className="user-list">
+              {normalUsers.map((u) => (
+                <div className="user-row" key={u.id}>
+                  <div className="avatar">{u.fullName?.[0]}</div>
+                  <div>
+                    <b>{u.fullName}</b>
+                    <span>
+                      {u.email} · {u.documentsUsed} documents ·{" "}
+                      {u.quota
+                        ? `${u.quota.plan} · ${formatStorage(u.quota.usedBytes)} used · ${formatRemainingStorage(u.quota.remainingBytes, u.quota.monthlyLimitBytes)} left`
+                        : "No plan assigned"}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="form-intro">No user accounts created yet.</p>
+          )}
+        </Panel>
       </>
     );
+  }
   if (page === "users")
     return (
       <div className="users-page">
@@ -358,7 +403,10 @@ function Admin({ page }) {
                 <div>
                   <b>{u.fullName}</b>
                   <span>
-                    {u.email} · {u.documentsUsed} documents · unlimited uploads
+                    {u.email} · {u.documentsUsed} documents ·{" "}
+                    {u.quota
+                      ? `${u.quota.plan} (${formatStorage(u.quota.usedBytes)} / ${formatPlanLimit(u.quota.monthlyLimitBytes)})`
+                      : "No plan"}
                   </span>
                 </div>
                 <div className="user-row-actions">
@@ -440,11 +488,14 @@ function Admin({ page }) {
                   <option value="false">Disabled</option>
                 </select>
               </label>
+              <label>Plan<select value={edit.planId || ""} onChange={(e) => setEdit({ ...edit, planId: e.target.value })}><option value="">Keep current plan</option>{availablePlans.map((p) => <option key={p.id} value={p.id}>{p.name} · {formatPlanLimit(p.monthlyUploadLimitBytes)}/month</option>)}</select></label>
+              <label>Start date<input type="date" value={edit.startDate || ""} onChange={(e) => setEdit({ ...edit, startDate: e.target.value })} /></label>
+              <label>End date<input type="date" value={edit.endDate || ""} onChange={(e) => setEdit({ ...edit, endDate: e.target.value })} /></label>
               <button className="primary">Save changes</button>
             </form>
           </Modal>
         )}
-        {viewUser && <Modal className="user-details-modal" close={() => setViewUser(null)}><div className="user-details-dialog"><h3>User details</h3><div className="user-details"><Detail label="Full name" value={viewUser.fullName}/><Detail label="Email" value={viewUser.email}/><Detail label="Contact number" value={viewUser.contactNumber}/><Detail label="Job title" value={viewUser.jobTitle}/><Detail label="Department" value={viewUser.department}/><Detail label="Address" value={viewUser.address}/><Detail label="Upload access" value="Unlimited"/><Detail label="Documents uploaded" value={viewUser.documentsUsed}/><Detail label="Role" value={viewUser.role === "ROLE_ADMIN" ? "Administrator" : "User"}/><Detail label="Status" value={viewUser.enabled ? "Active" : "Deactivated"}/></div><button className="primary" onClick={() => { setEdit({ ...viewUser }); setViewUser(null); }}>Edit user</button></div></Modal>}
+        {viewUser && <Modal className="user-details-modal" close={() => setViewUser(null)}><div className="user-details-dialog"><h3>User details</h3><div className="user-details"><Detail label="Full name" value={viewUser.fullName}/><Detail label="Email" value={viewUser.email}/><Detail label="Contact number" value={viewUser.contactNumber}/><Detail label="Job title" value={viewUser.jobTitle}/><Detail label="Department" value={viewUser.department}/><Detail label="Address" value={viewUser.address}/><Detail label="Upload plan" value={viewUser.quota ? `${viewUser.quota.plan} (${formatPlanLimit(viewUser.quota.monthlyLimitBytes)}/mo)` : "No plan assigned"}/><Detail label="Used storage" value={viewUser.quota ? formatStorage(viewUser.quota.usedBytes) : "0 B"}/><Detail label="Remaining storage" value={viewUser.quota ? formatRemainingStorage(viewUser.quota.remainingBytes, viewUser.quota.monthlyLimitBytes) : "0.00 GB"}/><Detail label="Documents uploaded" value={viewUser.documentsUsed}/><Detail label="Role" value={viewUser.role === "ROLE_ADMIN" ? "Administrator" : "User"}/><Detail label="Status" value={viewUser.enabled ? "Active" : "Deactivated"}/></div><button className="primary" onClick={() => { setEdit({ ...viewUser }); setViewUser(null); }}>Edit user</button></div></Modal>}
       </div>
     );
   return (
@@ -519,7 +570,7 @@ function Pagination({ page, total, setPage }) {
   if (total <= 10) return null;
   return <div className="pagination"><span>Page {page} of {pages}</span><div><button type="button" aria-label="Previous page" disabled={page === 1} onClick={() => setPage((p) => p - 1)}><ChevronLeft /></button><button type="button" aria-label="Next page" disabled={page === pages} onClick={() => setPage((p) => p + 1)}><ChevronRight /></button></div></div>;
 }
-function UserPages({ page }) {
+function UserPages({ page, uploadFolderId, onOpenUpload }) {
   const [profile, setProfile] = useState(null),
     [docs, setDocs] = useState([]),
     [history, setHistory] = useState([]),
@@ -529,9 +580,33 @@ function UserPages({ page }) {
       api("/user/profile").then(setProfile),
       api("/documents").then(setDocs),
     ]).catch((e) => setMsg(e.message));
+  const handleUploaded = (uploadedDoc, uploadedSize) => {
+    const delta = Math.max(0, Number(uploadedDoc?.fileSize ?? uploadedSize) || 0);
+    if (delta > 0) {
+      setProfile((current) => {
+        if (!current?.quota) return current;
+        const usedBytes = Math.max(0, (Number(current.quota.usedBytes) || 0) + delta);
+        const monthlyLimitBytes = Math.max(0, Number(current.quota.monthlyLimitBytes) || 0);
+        const remainingBytes = Math.max(0, monthlyLimitBytes - usedBytes);
+        return {
+          ...current,
+          documentsUsed: (current.documentsUsed || 0) + 1,
+          quota: { ...current.quota, usedBytes, remainingBytes },
+        };
+      });
+    }
+    if (uploadedDoc?.id) {
+      setDocs((current) => [uploadedDoc, ...current.filter((doc) => doc.id !== uploadedDoc.id)]);
+    }
+  };
   useEffect(() => {
     load();
   }, []);
+  useEffect(() => {
+    if (page === "dashboard" || page === "upload" || page === "profile") {
+      load();
+    }
+  }, [page]);
   if (!profile) return <p>{msg || "Loading workspace…"}</p>;
   if (page === "dashboard")
     return (
@@ -542,12 +617,12 @@ function UserPages({ page }) {
         refresh={load}
       />
     );
-  if (page === "upload") return <DocumentUploadPage profile={profile} refresh={load} />;
-  if (page === "search") return <DocumentSearchPage />;
-  if (page === "folders") return <FoldersPage />;
+  if (page === "upload") return <DocumentUploadPage profile={profile} refresh={load} onUploaded={handleUploaded} initialFolderId={uploadFolderId} />;
+  if (page === "search") return <DocumentSearchPage refresh={load} />;
+  if (page === "folders") return <FoldersPage profile={profile} refresh={load} onUploaded={handleUploaded} onOpenUpload={onOpenUpload} />;
   if (page === "notes") return <NotesPage />;
   if (page === "audit") return <AuditPage />;
-  if (page === "recycle") return <RecycleBin />;
+  if (page === "recycle") return <RecycleBin refresh={load} />;
   if (page === "categories") return <LookupManagement type="categories" canManage />;
   if (page === "departments") return <LookupManagement type="departments" canManage />;
   if (page === "shared") return <SharedWithMe />;
@@ -561,6 +636,8 @@ function Dashboard({ profile, docs }) {
     if (doc.category) counts[doc.category] = (counts[doc.category] || 0) + 1;
     return counts;
   }, {})).sort((a, b) => b[1] - a[1])[0]?.[0];
+  const totalDocBytes = docs.reduce((sum, doc) => sum + (Number(doc.fileSize) || 0), 0);
+  const usedBytes = profile.quota ? profile.quota.usedBytes : totalDocBytes;
   return (
     <>
       <div className="welcome">
@@ -569,21 +646,38 @@ function Dashboard({ profile, docs }) {
           <h1>{profile.fullName.split(" ")[0]}, your archive is in order.</h1>
           <p>Keep important records organized, easy to find, and ready for your team.</p>
         </div>
-        <div className="usage"><span>{profile.quota?.plan || "No plan"}</span><small>MONTHLY PLAN</small></div>
+        <div className="usage">
+          <span>{profile.quota?.plan || "No plan"}</span>
+          <small>{profile.quota ? `${formatPlanLimit(profile.quota.monthlyLimitBytes)} MONTHLY PLAN` : "MONTHLY PLAN"}</small>
+          {profile.quota && (
+            <ProgressBar
+              value={profile.quota.usedBytes}
+              max={profile.quota.monthlyLimitBytes}
+              label={`${formatStorage(profile.quota.usedBytes)} used · ${formatRemainingStorage(profile.quota.remainingBytes, profile.quota.monthlyLimitBytes)} left`}
+            />
+          )}
+        </div>
       </div>
-      <div className="stats">
+      <div className="stats stats-4">
         <Stat icon={Files} label="DOCUMENTS" value={docs.length} sub="In your workspace" />
         <Stat
           icon={Layers3}
           label="CATEGORIES"
-          value={new Set(docs.map((x) => x.category)).size}
+          value={new Set(docs.map((x) => x.category).filter(Boolean)).size}
           sub="Custom collections"
         />
         <Stat
           icon={Upload}
+          label="TOTAL USED STORAGE"
+          value={formatStorage(usedBytes)}
+          sub={profile.quota ? `${formatUsagePercent(profile.quota.usedBytes, profile.quota.monthlyLimitBytes)} of ${formatPlanLimit(profile.quota.monthlyLimitBytes)} used` : "No active plan"}
+          tone="amber"
+        />
+        <Stat
+          icon={ShieldCheck}
           label="REMAINING STORAGE"
-          value={profile.quota ? `${(profile.quota.remainingBytes/1024/1024/1024).toFixed(2)} GB` : "0 GB"}
-          sub={profile.quota ? `${(profile.quota.usedBytes/1024/1024/1024).toFixed(2)} GB used of ${(profile.quota.monthlyLimitBytes/1024/1024/1024).toFixed(0)} GB` : "A valid subscription is required"}
+          value={profile.quota ? formatRemainingStorage(profile.quota.remainingBytes, profile.quota.monthlyLimitBytes) : "0.00 GB"}
+          sub={formatRemainingDetail(profile.quota)}
           tone="green"
         />
       </div>
@@ -1147,38 +1241,58 @@ function Profile({ profile, refresh }) {
   const [f, setF] = useState({ ...profile }),
     [msg, setMsg] = useState("");
   return (
-    <div className="split">
-      <Panel title="Profile details">
-        <form
-          className="form"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            await api("/user/profile", {
-              method: "PUT",
-              body: JSON.stringify({ ...f, role: "ROLE_USER", enabled: true }),
-            });
-            setMsg("Profile updated");
-            refresh();
-          }}
-        >
-          <label>
-            Full name
-            <input
-              value={f.fullName}
-              onChange={(e) => setF({ ...f, fullName: e.target.value })}
+    <div className="profile-layout">
+      <div className="split">
+        <Panel title="Profile details">
+          <form
+            className="form"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await api("/user/profile", {
+                method: "PUT",
+                body: JSON.stringify({ ...f, role: "ROLE_USER", enabled: true }),
+              });
+              setMsg("Profile updated");
+              refresh();
+            }}
+          >
+            <label>
+              Full name
+              <input
+                value={f.fullName}
+                onChange={(e) => setF({ ...f, fullName: e.target.value })}
+              />
+            </label>
+            <label>
+              Email
+              <input
+                value={f.email}
+                onChange={(e) => setF({ ...f, email: e.target.value })}
+              />
+            </label>
+            {msg && <p className="notice">{msg}</p>}
+            <button className="primary">Save profile</button>
+          </form>
+        </Panel>
+        <Panel title="Security"><div className="security-heading"><ShieldCheck/><div><h4>Change password</h4><p>Verify your email with an OTP before setting a new password.</p></div></div><PasswordOtpForm initialEmail={profile.email} lockedEmail /></Panel>
+      </div>
+      <Panel title="Storage & subscription">
+        <div className="profile-plan">
+          <div className="user-details">
+            <Detail label="Active plan" value={profile.quota?.plan || "No plan assigned"} />
+            <Detail label="Monthly quota" value={profile.quota ? formatPlanLimit(profile.quota.monthlyLimitBytes) : "Not assigned"} />
+            <Detail label="Used storage" value={profile.quota ? formatStorage(profile.quota.usedBytes) : "0 B"} />
+            <Detail label="Remaining storage" value={profile.quota ? formatRemainingStorage(profile.quota.remainingBytes, profile.quota.monthlyLimitBytes) : "0.00 GB"} />
+          </div>
+          {profile.quota && (
+            <ProgressBar
+              value={profile.quota.usedBytes}
+              max={profile.quota.monthlyLimitBytes}
+              label={`${formatStorage(profile.quota.usedBytes)} used of ${formatPlanLimit(profile.quota.monthlyLimitBytes)} (${formatUsagePercent(profile.quota.usedBytes, profile.quota.monthlyLimitBytes)})`}
             />
-          </label>
-          <label>
-            Email
-            <input
-              value={f.email}
-              onChange={(e) => setF({ ...f, email: e.target.value })}
-            />
-          </label>
-          <button className="primary">Save profile</button>
-        </form>
+          )}
+        </div>
       </Panel>
-      <Panel title="Security"><div className="security-heading"><ShieldCheck/><div><h4>Change password</h4><p>Verify your email with an OTP before setting a new password.</p></div></div><PasswordOtpForm initialEmail={profile.email} lockedEmail /></Panel>
     </div>
   );
 }

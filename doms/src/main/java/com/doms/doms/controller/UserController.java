@@ -31,6 +31,11 @@ public class UserController {
         return ResponseEntity.ok(userService.getCurrentUserProfile());
     }
 
+    @GetMapping("/quota")
+    public ResponseEntity<com.doms.doms.dto.QuotaResponse> getQuota() {
+        return ResponseEntity.ok(userService.getCurrentUserQuota());
+    }
+
     // Update Logged-in User Profile
     @PutMapping("/profile")
     public ResponseEntity<UserResponse> updateProfile(

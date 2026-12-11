@@ -16,4 +16,7 @@ public class UpdateUserRequest {
     private String address;
     private String currentPlan;
     private Integer documentLimit;
+    private Long planId;
+    private java.time.LocalDate startDate;
+    private java.time.LocalDate endDate;
 }

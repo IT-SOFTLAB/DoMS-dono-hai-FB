@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ArchiveRestore, Clock3, Folder, RefreshCw, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
 import { api } from "../../api/client";
 
-export default function RecycleBin() {
+export default function RecycleBin({ refresh }) {
   const [documents, setDocuments] = useState([]);
   const [lookups, setLookups] = useState([]);
   const [message, setMessage] = useState("");
@@ -37,6 +37,7 @@ export default function RecycleBin() {
       if (isDocument) setDocuments((current) => current.filter((row) => row.id !== item.id));
       else setLookups((current) => current.filter((row) => !(row.id === item.id && row.kind === item.kind)));
       setMessage(permanent ? `${label} permanently deleted.` : `${label} restored.`);
+      if (isDocument) await refresh?.();
     } catch (error) { setMessage(error.message); }
   }
 

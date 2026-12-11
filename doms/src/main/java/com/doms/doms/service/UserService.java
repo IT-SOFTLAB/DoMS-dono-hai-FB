@@ -38,6 +38,8 @@ public interface UserService {
 
     UserResponse getCurrentUserProfile();
 
+    com.doms.doms.dto.QuotaResponse getCurrentUserQuota();
+
 
     UserResponse updateCurrentUser(UpdateUserRequest request);
 

@@ -185,6 +185,7 @@ private DocumentRequest metadata(String type,String category,String name,String 
 @PutMapping("/{id}/restore") public ResponseEntity<DocumentResponseDTO> restore(@PathVariable Long id){return ResponseEntity.ok(documentService.restore(id));}
 @DeleteMapping("/{id}/permanent") public ResponseEntity<Void> purge(@PathVariable Long id){documentService.purge(id);return ResponseEntity.noContent().build();}
 @PutMapping("/{id}/folder") public ResponseEntity<DocumentResponseDTO> move(@PathVariable Long id,@RequestParam(required=false) Long folderId){return ResponseEntity.ok(documentService.move(id,folderId));}
+@PostMapping("/{id}/copy") public ResponseEntity<DocumentResponseDTO> copy(@PathVariable Long id,@RequestParam(required=false) Long folderId){return ResponseEntity.status(HttpStatus.CREATED).body(documentService.copy(id,folderId));}
 @GetMapping("/{id}/versions") public ResponseEntity<List<com.doms.doms.dto.VersionResponse>> versions(@PathVariable Long id){return ResponseEntity.ok(documentService.versionList(id));}
 @PostMapping("/{id}/versions") public ResponseEntity<DocumentResponseDTO> version(@PathVariable Long id,@RequestParam("file") MultipartFile file,@RequestParam(required=false,defaultValue="") String note){return ResponseEntity.ok(documentService.addVersion(id,file,note));}
 @PostMapping("/{id}/versions/{version}/rollback") public ResponseEntity<DocumentResponseDTO> rollback(@PathVariable Long id,@PathVariable Integer version){return ResponseEntity.ok(documentService.rollback(id,version));}

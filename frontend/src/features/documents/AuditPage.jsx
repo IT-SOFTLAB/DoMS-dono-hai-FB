@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Activity, CalendarDays, Clock3, RefreshCw, Search } from "lucide-react";
 import { api } from "../../api/client";
 
-const ACTIONS = ["", "UPLOAD", "DOWNLOAD", "PREVIEW", "EDIT", "SHARE", "DELETE", "RESTORE", "PERMANENT_DELETE", "MOVE", "NEW_VERSION", "ROLLBACK"];
+const ACTIONS = ["", "UPLOAD", "DOWNLOAD", "PREVIEW", "EDIT", "SHARE", "COPY", "MOVE", "DELETE", "RESTORE", "PERMANENT_DELETE", "NEW_VERSION", "ROLLBACK"];
 
 export default function AuditPage() {
   const [rows, setRows] = useState([]);

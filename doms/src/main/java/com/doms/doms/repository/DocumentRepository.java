@@ -31,5 +31,6 @@ public interface DocumentRepository extends JpaRepository<Document, Long> {
     List<Document> findByUploadedByAndDeletedAtIsNotNullOrderByDeletedAtDesc(User user);
     List<Document> findByUploadedByAndFolderAndDeletedAtIsNull(User user, Folder folder);
     long countByFolderAndDeletedAtIsNull(Folder folder);
+    long countByFilePath(String filePath);
 
 }

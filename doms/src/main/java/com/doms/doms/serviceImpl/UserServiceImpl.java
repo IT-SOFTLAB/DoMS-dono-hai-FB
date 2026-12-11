@@ -181,8 +181,24 @@ public class UserServiceImpl implements UserService {
         user.setJobTitle(request.getJobTitle());
         user.setDepartment(request.getDepartment());
         user.setAddress(request.getAddress());
-        if (request.getCurrentPlan() != null && !request.getCurrentPlan().isBlank()) {
+        if (request.getPlanId() != null) {
+            var plan = planRepository.findById(request.getPlanId())
+                    .filter(com.doms.doms.entity.Plan::isActive)
+                    .orElseThrow(() -> new IllegalArgumentException("Plan does not exist or is inactive"));
+            user.setPlan(plan);
+            user.setCurrentPlan(plan.getSlug().toUpperCase());
+        } else if (request.getCurrentPlan() != null && !request.getCurrentPlan().isBlank()) {
             user.setCurrentPlan(request.getCurrentPlan().trim().toUpperCase());
+        }
+        if (request.getStartDate() != null) {
+            user.setSubscriptionStartDate(request.getStartDate());
+        }
+        if (request.getEndDate() != null) {
+            user.setSubscriptionEndDate(request.getEndDate());
+        }
+        if (user.getSubscriptionStartDate() != null && user.getSubscriptionEndDate() != null
+                && !user.getSubscriptionEndDate().isAfter(user.getSubscriptionStartDate())) {
+            throw new IllegalArgumentException("endDate must be later than startDate");
         }
         if (request.getDocumentLimit() != null) {
             if (request.getDocumentLimit() < user.getDocumentsUsed()) {
@@ -243,6 +259,12 @@ public class UserServiceImpl implements UserService {
 
 
 
+
+    @Override
+    public com.doms.doms.dto.QuotaResponse getCurrentUserQuota() {
+        User user = getCurrentUser();
+        return user.getPlan() == null ? null : safeQuota(user);
+    }
 
     @Override
     public UserResponse updateCurrentUser(

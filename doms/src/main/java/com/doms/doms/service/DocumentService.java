@@ -56,6 +56,7 @@ public interface DocumentService {
     DocumentResponseDTO restore(Long id);
     void purge(Long id);
     DocumentResponseDTO move(Long id, Long folderId);
+    DocumentResponseDTO copy(Long id, Long folderId);
     List<com.doms.doms.dto.VersionResponse> versionList(Long id);
     DocumentResponseDTO addVersion(Long id, MultipartFile file, String note);
     DocumentResponseDTO rollback(Long id, Integer version);
